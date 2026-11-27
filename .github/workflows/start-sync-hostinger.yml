@@ -1,0 +1,46 @@
+# Starts the catalogue update on the Hostinger server every 2 hours.
+# Hostinger's own cron doesn't run jobs on this plan, and background processes started over SSH are
+# stopped after about 2 hours, so each run is started fresh from here. A run takes under 2 hours;
+# if one is still working, the new one exits at once (logs/sync.lock), so runs never overlap.
+#
+# Needs these repository secrets (Settings → Secrets and variables → Actions):
+#   HOSTINGER_SSH_KEY   private key whose public half is added in hPanel → Advanced → SSH Access
+#   HOSTINGER_HOST      server address
+#   HOSTINGER_PORT      SSH port
+#   HOSTINGER_USER      SSH user
+# Nothing about the server is printed in the (public) workflow log.
+name: Start catalogue update (Hostinger)
+
+on:
+  schedule:
+    - cron: '10 */2 * * *'   # every 2 hours, at :10
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: start-sync-hostinger
+  cancel-in-progress: false
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Start one update run on the server
+        env:
+          KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          HOST: ${{ secrets.HOSTINGER_HOST }}
+          PORT: ${{ secrets.HOSTINGER_PORT }}
+          USER_NAME: ${{ secrets.HOSTINGER_USER }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$HOST" ]; then echo "Secrets are not set yet"; exit 1; fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          ssh -q -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 "$USER_NAME@$HOST" '
+            cd ~/carfranko-sync || exit 1
+            setsid -f sh -c "/opt/alt/alt-nodejs22/root/usr/bin/node dist/src/cli/sync.js >> logs/sync.log 2>&1" < /dev/null > /dev/null 2>&1
+            sleep 5
+            tail -n 2 logs/sync.log | sed -E "s#/home/[^ ]+#…#g"
+          '
+          rm -f ~/.ssh/id_ed25519
