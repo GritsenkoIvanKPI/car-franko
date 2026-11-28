@@ -1,4 +1,6 @@
-# Starts the catalogue update on the Hostinger server every 2 hours.
+# Starts the catalogue update on the Hostinger server. Tried every 15 minutes: GitHub drops many scheduled
+# runs (especially near the top of the hour), so frequent attempts at uneven minutes keep the gap between
+# runs short. A start while a run is still working just exits (logs/sync.lock).
 # Hostinger's own cron doesn't run jobs on this plan, and background processes started over SSH are
 # stopped after about 2 hours, so each run is started fresh from here. A run takes under 2 hours;
 # if one is still working, the new one exits at once (logs/sync.lock), so runs never overlap.
@@ -13,7 +15,7 @@ name: Start catalogue update (Hostinger)
 
 on:
   schedule:
-    - cron: '10 */2 * * *'   # every 2 hours, at :10
+    - cron: '7,22,37,52 * * * *'   # every 15 minutes, away from the busy top of the hour
   workflow_dispatch:
 
 permissions: {}
